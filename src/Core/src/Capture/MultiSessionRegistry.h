@@ -3,8 +3,10 @@
 #include "Capture/MultiSessionContext.h"
 #include "iPhoneMirror/CoreApi.h"
 
+#include <cstddef>
 #include <memory>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace iPhoneMirror::capture {
