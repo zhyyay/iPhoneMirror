@@ -3,11 +3,10 @@
 #include "iPhoneMirror/CoreApi.h"
 #include "Protocol/Plist.h"
 #include "Device/AppleUsbDiscovery.h"
+#include "Device/DeviceMetadataCache.h"
 
 #include <cstdint>
-#include <mutex>
-#include <string>
-#include <unordered_map>
+ #include <string>
 #include <vector>
 
 namespace iPhoneMirror::device {
@@ -95,8 +94,6 @@ public:
         const std::vector<std::string>& excluded_identities = {});
 
 private:
-    std::mutex metadata_mutex_;
-    std::unordered_map<std::string, DeviceRecord> metadata_cache_;
 };
 
 } // namespace iPhoneMirror::device

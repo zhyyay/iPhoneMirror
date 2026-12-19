@@ -27,6 +27,7 @@ set(IPHONEMIRROR_CORE_USB_SOURCES
     src/Device/WindowsAppleDeviceDiscovery.cpp
     src/Device/LockdownDeviceMetadata.cpp
     src/Device/UsbEnvironmentProbe.cpp
+    src/Device/DeviceMetadataCache.cpp
     src/Device/DeviceManager.cpp
     src/Device/DeviceCatalog.cpp
     src/Capture/CaptureSession.cpp
@@ -209,6 +210,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         src/Device/WindowsAppleDeviceDiscovery.cpp
         src/Device/LockdownDeviceMetadata.cpp
         src/Device/UsbEnvironmentProbe.cpp
+        src/Device/DeviceMetadataCache.cpp
         src/Device/DeviceManager.cpp
         src/Capture/CaptureSession.cpp
         src/Capture/UsbOrientationMonitor.cpp

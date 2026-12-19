@@ -5,6 +5,7 @@
 #include "Device/UsbmuxDeviceDiscovery.h"
 #include "Device/LockdownDeviceMetadata.h"
 #include "Device/UsbEnvironmentProbe.h"
+#include "Device/DeviceMetadataCache.h"
 
 #include <Windows.h>
 
@@ -89,17 +90,17 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
         bool had_cache;
         DeviceRecord cached_snapshot;
     };
+    const auto cached_records = metadata_cache_.snapshot();
     std::vector<WorkItem> work;
     work.reserve(devices.size());
     {
-        std::scoped_lock metadata_lock(metadata_mutex_);
         for (const auto& [serial, source] : devices) {
             WorkItem item{};
             item.serial = serial;
             item.source = &source;
             item.record = make_presence_record(source);
-            const auto cached = metadata_cache_.find(serial);
-            item.had_cache = cached != metadata_cache_.end();
+            const auto cached = cached_records.find(serial);
+            item.had_cache = cached != cached_records.end();
             auto identity = serial;
             std::transform(identity.begin(), identity.end(), identity.begin(),
                 [](unsigned char c) { return c >= 'A' && c <= 'Z'
@@ -124,31 +125,12 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
     const auto physical = discover_physical_apple_usb_devices();
     std::vector<DeviceRecord> result;
     result.reserve(work.size());
-    {
-        std::scoped_lock metadata_lock(metadata_mutex_);
-        for (auto& item : work) {
-            if (item.metadata_needed) {
-                // A transient explicit refresh must not erase known
-                // model/name data.
-                if (!item.record.lockdown_accessible && item.had_cache) {
-                    detail::preserve_cached_device_display_metadata(
-                        item.record, item.cached_snapshot);
-                }
-                // A failed fresh read revokes cached readiness. Keep the
-                // display fields, and retry unreadable devices on later polls.
-                if (item.had_cache) {
-                    if (item.record.device_color.empty()) item.record.device_color = item.cached_snapshot.device_color;
-                    if (item.record.enclosure_color.empty() && item.record.housing_color.empty()) {
-                        item.record.enclosure_color = item.cached_snapshot.enclosure_color;
-                        item.record.housing_color = item.cached_snapshot.housing_color;
-                    }
-                }
-                metadata_cache_.insert_or_assign(item.serial, item.record);
-            }
-            result.push_back(std::move(item.record));
-        }
-        WindowsAppleDeviceDiscovery::append_devices(result, physical, metadata_cache_);
+    std::vector<std::pair<std::string, DeviceRecord>> cache_updates;
+    for (auto& item : work) {
+        if (item.metadata_needed) cache_updates.emplace_back(item.serial, item.record);
+        result.push_back(std::move(item.record));
     }
+    metadata_cache_.commit_and_append(cache_updates, result, physical);
     return result;
 }
 
