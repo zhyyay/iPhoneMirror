@@ -3,6 +3,7 @@
 #include "Device/DeviceManager.h"
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,7 +14,9 @@ namespace iPhoneMirror::device {
 // devices. CoreApi consumes this boundary without managing USB internals.
 class DeviceCatalog final {
 public:
-    [[nodiscard]] std::vector<DeviceRecord> refresh(
+    // Returns nullopt when USB configuration is being switched and discovery
+    // must be deferred; the USB discovery gate is owned by this boundary.
+    [[nodiscard]] std::optional<std::vector<DeviceRecord>> refresh(
         bool refresh_metadata = false,
         const std::vector<std::string>& excluded_identities = {});
 

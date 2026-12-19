@@ -659,13 +659,6 @@ std::int32_t IM_CALL im_refresh_devices_ex(iPhoneMirror::DeviceInfo* devices,
         std::scoped_lock lock(state_mutex);
         if (!initialized) return fail(iPhoneMirror::Result::NotInitialized, L"核心尚未初始化");
     }
-    if (!iPhoneMirror::capture::try_begin_usb_device_discovery()) {
-        return fail(iPhoneMirror::Result::UsbConfigurationNotReady,
-            L"Apple USB 配置正在切换；本次设备刷新已跳过");
-    }
-    struct DiscoveryGuard final {
-        ~DiscoveryGuard() { iPhoneMirror::capture::end_usb_device_discovery(); }
-    } discovery_guard;
     try {
         const auto started = std::chrono::steady_clock::now();
         if (!devices || !device_refresh_snapshot_valid) {
@@ -674,8 +667,13 @@ std::int32_t IM_CALL im_refresh_devices_ex(iPhoneMirror::DeviceInfo* devices,
                 std::scoped_lock lock(state_mutex);
                 active_wired_identities = device_session_reservations.snapshot();
             }
-            device_refresh_snapshot = device_catalog.refresh(
+            auto refreshed = device_catalog.refresh(
                 refresh_metadata != 0, active_wired_identities);
+            if (!refreshed) {
+                return fail(iPhoneMirror::Result::UsbConfigurationNotReady,
+                    L"Apple USB 配置正在切换；本次设备刷新已跳过");
+            }
+            device_refresh_snapshot = std::move(*refreshed);
             device_refresh_snapshot_valid = true;
         }
         const auto& records = device_refresh_snapshot;

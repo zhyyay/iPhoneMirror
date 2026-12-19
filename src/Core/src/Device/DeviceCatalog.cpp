@@ -1,9 +1,12 @@
 #include "Device/DeviceCatalog.h"
 
+#include "Capture/CaptureSession.h"
+
 #include <Windows.h>
 
 #include <algorithm>
 #include <cwchar>
+#include <utility>
 
 namespace iPhoneMirror::device {
 
@@ -25,8 +28,13 @@ std::string DeviceCatalog::normalized_identity(const wchar_t* udid) {
     return identity;
 }
 
-std::vector<DeviceRecord> DeviceCatalog::refresh(bool refresh_metadata,
+std::optional<std::vector<DeviceRecord>> DeviceCatalog::refresh(bool refresh_metadata,
     const std::vector<std::string>& excluded_identities) {
+    if (!capture::try_begin_usb_device_discovery()) return std::nullopt;
+    struct DiscoveryGuard final {
+        ~DiscoveryGuard() { capture::end_usb_device_discovery(); }
+    } discovery_guard;
+
     auto records = manager_.refresh(refresh_metadata, excluded_identities);
     std::scoped_lock lock(metadata_mutex_);
     for (const auto& record : records) {
