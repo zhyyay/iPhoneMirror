@@ -7,8 +7,6 @@
 #include "Device/DeviceMetadataCache.h"
 #include "Device/DeviceRecordAssembler.h"
 
-#include <Windows.h>
-
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -17,13 +15,6 @@ namespace iPhoneMirror::device {
 
 DeviceManager::DeviceManager() : metadata_cache_(std::make_unique<DeviceMetadataCache>()) {}
 DeviceManager::~DeviceManager() = default;
-
-namespace {
-
-
-
-
-} // namespace
 
 std::string detail::canonical_device_udid(std::string_view serial) {
     if (serial.size() == 25 && serial[8] == '-') {

@@ -15,28 +15,7 @@ std::wstring widen(std::string_view utf8) {
     return result;
 }
 
-DeviceRecord make_presence_record(const MuxDeviceRecord& source) {
-    DeviceRecord record;
-    record.device_id = source.device.device_id;
-    record.mux_port = source.port;
-    record.usb_connected = true;
-    record.state = ConnectionState::Connected;
-    const auto udid = detail::canonical_device_udid(source.device.serial);
-    record.udid = widen(udid.empty() ? source.device.serial : udid);
-    record.connection_type = widen(source.device.connection_type.empty()
-        ? "USB" : source.device.connection_type);
-    record.name = L"iPhone";
-    record.status = L"USB connected";
-    return record;
-}
 
-void apply_cached_metadata(DeviceRecord& target, const DeviceRecord& cached) {
-    target.pair_record_present = cached.pair_record_present;
-    target.lockdown_accessible = cached.lockdown_accessible;
-    target.state = cached.state;
-    detail::preserve_cached_device_display_metadata(target, cached);
-    target.status = cached.status;
-}
 
 } // namespace
 
