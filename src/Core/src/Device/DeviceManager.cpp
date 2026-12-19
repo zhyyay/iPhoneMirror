@@ -15,7 +15,6 @@
 #include <array>
 #include <cctype>
 #include <format>
-#include <map>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -101,70 +100,6 @@ void enrich_from_lockdown(transport::Socket& socket, DeviceRecord& record) {
     if (const auto* value = values->find("ProductVersion")) record.os_version = widen(value->string_or());
     if (record.name.empty()) record.name = L"iPhone";
 }
-
-[[maybe_unused]] void add_devices_from_port(std::uint16_t port,
-    std::map<std::string, DeviceRecord, std::less<>>& devices) {
-    transport::UsbMuxClient mux(port);
-    for (const auto& mux_device : mux.list_devices()) {
-        if (!is_apple_mobile_capture_product_id(mux_device.product_id))
-            continue;
-        if (!mux_device.connection_type.empty() &&
-            _stricmp(mux_device.connection_type.c_str(), "USB") != 0)
-            continue;
-        // ListDevices can briefly retain a device after unplug/re-enumeration.
-        // Require a fresh tunnel before exposing it to the UI; a stale usbmux
-        // row cannot complete this Connect request.
-        transport::Socket lockdown;
-        try {
-            lockdown = mux.connect_device(mux_device.device_id, 62078);
-        } catch (...) {
-            continue;
-        }
-
-        DeviceRecord record;
-        record.device_id = mux_device.device_id;
-        record.mux_port = port;
-        record.usb_connected = true;
-        record.state = ConnectionState::Connected;
-        record.udid = widen(mux_device.serial);
-        record.connection_type = widen(mux_device.connection_type.empty() ? "USB" : mux_device.connection_type);
-        record.name = L"iPhone";
-        record.status = L"USB 已连接";
-
-        try {
-            record.pair_record_present = mux.has_pair_record(mux_device.serial);
-            if (record.pair_record_present) {
-                record.state = ConnectionState::Paired;
-                record.status = L"已配对，正在验证设备会话";
-            } else {
-                record.status = L"等待在 iPhone 上信任此电脑";
-            }
-        } catch (...) {
-            // Device listing is still useful even if this daemon cannot expose pair records.
-        }
-
-        try {
-            enrich_from_lockdown(lockdown, record);
-            if (record.lockdown_accessible) {
-                record.state = ConnectionState::Ready;
-                record.status = record.pair_record_present ? L"已连接并已配对" : L"已连接；设备信息可读，配对记录未确认";
-            }
-        } catch (const std::exception&) {
-            if (record.pair_record_present) record.status = L"已配对；请解锁 iPhone 后重试";
-        }
-        const bool peer_closed =
-            lockdown.shutdown_send_and_wait_for_peer_close();
-        lockdown.close();
-        logging::write_event(peer_closed ? logging::Level::Info :
-                logging::Level::Warning,
-            "devices", "lockdown_tunnel_close",
-            std::format("device_fp={} peer_closed={}",
-                logging::fingerprint(mux_device.serial), peer_closed));
-        devices.insert_or_assign(mux_device.serial, std::move(record));
-    }
-}
-
-
 
 DeviceRecord make_presence_record(const MuxDeviceRecord& source) {
     DeviceRecord record;
