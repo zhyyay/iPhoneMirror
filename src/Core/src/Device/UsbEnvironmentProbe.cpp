@@ -15,7 +15,7 @@ std::wstring widen(std::string_view utf8) {
     const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
         static_cast<int>(utf8.size()), nullptr, 0);
     if (size <= 0) return L"<invalid UTF-8>";
-    std::wstring result(static_cast<std::size_t>(size), L'\\0');
+    std::wstring result(static_cast<std::size_t>(size), L'\0');
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
         static_cast<int>(utf8.size()), result.data(), size);
     return result;
