@@ -5,6 +5,7 @@
 #include "Capture/CaptureSession.h"
 #include "Capture/UsbDisplaySize.h"
 #include "Capture/WirelessCaptureSession.h"
+#include "Capture/WirelessSessionFactory.h"
 #include "Capture/WirelessReceiverHub.h"
 #include "Capture/WirelessReceiverManager.h"
 #include "Logging.h"
@@ -1574,10 +1575,8 @@ std::int32_t IM_CALL im_wireless_session_create(const wchar_t* device_id,
     try {
         auto context = std::make_shared<MultiSessionContext>();
         context->preferences = preferences_from_options(*options);
-        auto wireless = std::make_unique<iPhoneMirror::capture::WirelessCaptureSession>(
+        context->capture = iPhoneMirror::capture::WirelessSessionFactory::create_stream(
             receiver, wireless_device_id(device_id), context->preferences);
-        wireless->start();
-        context->capture = std::move(wireless);
         std::scoped_lock lock(state_mutex);
         if (!initialized) {
             context->capture->stop();
@@ -1627,9 +1626,8 @@ std::int32_t IM_CALL im_external_session_create(const wchar_t* device_id,
         auto context = std::make_shared<MultiSessionContext>();
         context->preferences = preferences_from_options(*options);
         context->wired_device_identity = identity;
-        auto source = std::make_unique<iPhoneMirror::capture::WirelessCaptureSession>(device_id, context->preferences);
-        source->start();
-        context->capture = std::move(source);
+        context->capture = iPhoneMirror::capture::WirelessSessionFactory::create_external(
+            device_id, context->preferences);
         std::scoped_lock lock(state_mutex);
         const auto id = next_session_handle++;
         multi_sessions.emplace(id, std::move(context));

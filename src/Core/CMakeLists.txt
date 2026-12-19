@@ -32,6 +32,7 @@ set(IPHONEMIRROR_CORE_WIRELESS_SOURCES
     src/Capture/WirelessReceiverHub.cpp
     src/Capture/WirelessReceiverManager.cpp
     src/Capture/WirelessCaptureSession.cpp
+    src/Capture/WirelessSessionFactory.cpp
 )
 
 add_library(iPhoneMirror.Core SHARED
