@@ -1,6 +1,7 @@
 #include "Device/DeviceManager.h"
 
 #include "Device/AppleUsbDiscovery.h"
+#include "Device/UsbmuxDeviceDiscovery.h"
 #include "Protocol/Plist.h"
 #include "Transport/Socket.h"
 #include "Transport/QtUsbTransport.h"
@@ -163,25 +164,7 @@ void enrich_from_lockdown(transport::Socket& socket, DeviceRecord& record) {
     }
 }
 
-struct MuxDeviceRecord {
-    std::uint16_t port{};
-    transport::MuxDevice device;
-};
 
-void list_devices_from_port(std::uint16_t port,
-    std::map<std::string, MuxDeviceRecord, std::less<>>& devices) {
-    transport::UsbMuxClient mux(port);
-    for (const auto& mux_device : mux.list_devices()) {
-        if (!is_apple_mobile_capture_product_id(mux_device.product_id))
-            continue;
-        if (!mux_device.connection_type.empty() &&
-            _stricmp(mux_device.connection_type.c_str(), "USB") != 0)
-            continue;
-        auto key = detail::canonical_device_udid(mux_device.serial);
-        devices.insert_or_assign(key.empty() ? mux_device.serial : key,
-            MuxDeviceRecord{port, mux_device});
-    }
-}
 
 DeviceRecord make_presence_record(const MuxDeviceRecord& source) {
     DeviceRecord record;
@@ -367,13 +350,7 @@ EnvironmentRecord DeviceManager::environment() const {
 
 std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
     const std::vector<std::string>& excluded_identities) {
-    std::map<std::string, MuxDeviceRecord, std::less<>> devices;
-    if (transport::Socket::probe_loopback(27015)) {
-        try { list_devices_from_port(27015, devices); } catch (...) {}
-    }
-    if (transport::Socket::probe_loopback(37015)) {
-        try { list_devices_from_port(37015, devices); } catch (...) {}
-    }
+    auto devices = UsbmuxDeviceDiscovery::discover();
 
     // Snapshot the cache decisions under the lock, then run the network-bound
     // enrichment outside so concurrent refresh/environment callers are not
