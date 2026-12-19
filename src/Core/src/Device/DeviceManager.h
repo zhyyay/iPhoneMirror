@@ -3,10 +3,10 @@
 #include "iPhoneMirror/CoreApi.h"
 #include "Protocol/Plist.h"
 #include "Device/AppleUsbDiscovery.h"
-#include "Device/DeviceMetadataCache.h"
 
 #include <cstdint>
- #include <string>
+#include <memory>
+#include <string>
 #include <vector>
 
 namespace iPhoneMirror::device {
@@ -86,14 +86,21 @@ struct EnvironmentRecord {
     std::wstring diagnostic;
 };
 
+class DeviceMetadataCache;
+
 class DeviceManager {
 public:
+    DeviceManager();
+    ~DeviceManager();
+    DeviceManager(const DeviceManager&) = delete;
+    DeviceManager& operator=(const DeviceManager&) = delete;
     [[nodiscard]] EnvironmentRecord environment() const;
     [[nodiscard]] std::vector<DeviceRecord> refresh(
         bool refresh_metadata = false,
         const std::vector<std::string>& excluded_identities = {});
 
 private:
+    std::unique_ptr<DeviceMetadataCache> metadata_cache_;
 };
 
 } // namespace iPhoneMirror::device

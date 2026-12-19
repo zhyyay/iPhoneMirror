@@ -1,7 +1,6 @@
 #include "Device/DeviceManager.h"
 
 #include "Device/AppleUsbDiscovery.h"
-#include "Device/WindowsAppleDeviceDiscovery.h"
 #include "Device/UsbmuxDeviceDiscovery.h"
 #include "Device/LockdownDeviceMetadata.h"
 #include "Device/UsbEnvironmentProbe.h"
@@ -14,6 +13,10 @@
 #include <utility>
 
 namespace iPhoneMirror::device {
+
+DeviceManager::DeviceManager() : metadata_cache_(std::make_unique<DeviceMetadataCache>()) {}
+DeviceManager::~DeviceManager() = default;
+
 namespace {
 
 std::wstring widen(std::string_view utf8) {
@@ -90,7 +93,7 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
         bool had_cache;
         DeviceRecord cached_snapshot;
     };
-    const auto cached_records = metadata_cache_.snapshot();
+    const auto cached_records = metadata_cache_->snapshot();
     std::vector<WorkItem> work;
     work.reserve(devices.size());
     {
@@ -130,7 +133,7 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
         if (item.metadata_needed) cache_updates.emplace_back(item.serial, item.record);
         result.push_back(std::move(item.record));
     }
-    metadata_cache_.commit_and_append(cache_updates, result, physical);
+    metadata_cache_->commit_and_append(cache_updates, result, physical);
     return result;
 }
 
