@@ -1,4 +1,7 @@
-set(IPHONEMIRROR_CORE_SOURCES
+# Keep the transport boundary explicit even while the legacy Core API still
+# links both paths into one DLL. This lets the wireless runtime be split from
+# USB discovery/capture without changing the exported ABI in the first pass.
+set(IPHONEMIRROR_CORE_COMMON_SOURCES
     "${CMAKE_BINARY_DIR}/src/Core/iPhoneMirror.Core.rc"
     src/CoreApi.cpp
     src/Logging.cpp
@@ -6,15 +9,6 @@ set(IPHONEMIRROR_CORE_SOURCES
     src/Protocol/QuickTimePacket.cpp
     src/Protocol/QuickTimeSession.cpp
     src/Transport/Socket.cpp
-    src/Transport/UsbMuxClient.cpp
-    src/Transport/QtUsbTransport.cpp
-    src/Transport/LibUsb0Transport.cpp
-    src/Device/AppleUsbDiscovery.cpp
-    src/Device/DeviceManager.cpp
-    src/Capture/CaptureSession.cpp
-    src/Capture/UsbOrientationMonitor.cpp
-    src/Capture/WirelessReceiverHub.cpp
-    src/Capture/WirelessCaptureSession.cpp
     src/Media/H264.cpp
     src/Media/BundledH264Decoder.cpp
     src/Media/CoreMedia.cpp
@@ -24,7 +18,26 @@ set(IPHONEMIRROR_CORE_SOURCES
     src/Renderer/D3D11PreviewRenderer.cpp
 )
 
-add_library(iPhoneMirror.Core SHARED ${IPHONEMIRROR_CORE_SOURCES})
+set(IPHONEMIRROR_CORE_USB_SOURCES
+    src/Transport/UsbMuxClient.cpp
+    src/Transport/QtUsbTransport.cpp
+    src/Transport/LibUsb0Transport.cpp
+    src/Device/AppleUsbDiscovery.cpp
+    src/Device/DeviceManager.cpp
+    src/Capture/CaptureSession.cpp
+    src/Capture/UsbOrientationMonitor.cpp
+)
+
+set(IPHONEMIRROR_CORE_WIRELESS_SOURCES
+    src/Capture/WirelessReceiverHub.cpp
+    src/Capture/WirelessCaptureSession.cpp
+)
+
+add_library(iPhoneMirror.Core SHARED
+    ${IPHONEMIRROR_CORE_COMMON_SOURCES}
+    ${IPHONEMIRROR_CORE_USB_SOURCES}
+    ${IPHONEMIRROR_CORE_WIRELESS_SOURCES}
+)
 
 target_compile_definitions(iPhoneMirror.Core PRIVATE
     IPHONEMIRROR_CORE_EXPORTS
