@@ -24,6 +24,7 @@ set(IPHONEMIRROR_CORE_USB_SOURCES
     src/Transport/LibUsb0Transport.cpp
     src/Device/AppleUsbDiscovery.cpp
     src/Device/DeviceManager.cpp
+    src/Device/DeviceCatalog.cpp
     src/Capture/CaptureSession.cpp
     src/Capture/UsbOrientationMonitor.cpp
 )

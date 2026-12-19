@@ -1,6 +1,6 @@
 #include "iPhoneMirror/CoreApi.h"
 
-#include "Device/DeviceManager.h"
+#include "Device/DeviceCatalog.h"
 #include "Device/AppleUsbDiscovery.h"
 #include "Capture/CaptureSession.h"
 #include "Capture/UsbDisplaySize.h"
@@ -38,13 +38,10 @@ namespace {
 
 std::mutex state_mutex;
 std::mutex preview_window_mutex;
-std::mutex device_metadata_mutex;
 std::shared_mutex initialization_mutex;
 bool initialized{};
 thread_local std::wstring last_error;
-iPhoneMirror::device::DeviceManager device_manager;
-std::unordered_map<std::string, std::wstring> product_type_cache;
-std::unordered_map<std::string, iPhoneMirror::DeviceAppearanceInfo> device_appearance_cache;
+iPhoneMirror::device::DeviceCatalog device_catalog;
 thread_local std::vector<iPhoneMirror::device::DeviceRecord> device_refresh_snapshot;
 thread_local bool device_refresh_snapshot_valid{};
 std::unique_ptr<iPhoneMirror::capture::ICaptureSession> capture_session;
@@ -116,12 +113,7 @@ std::string normalized_wired_device_identity(const wchar_t* udid) {
 }
 
 std::wstring product_type_for_udid(const wchar_t* udid) {
-    if (!udid || !*udid) return {};
-    const auto identity = normalized_wired_device_identity(udid);
-    if (identity.empty()) return {};
-    std::scoped_lock lock(device_metadata_mutex);
-    const auto found = product_type_cache.find(identity);
-    return found == product_type_cache.end() ? std::wstring{} : found->second;
+    return device_catalog.product_type_for_udid(udid);
 }
 
 std::wstring widen(std::string_view text) {
@@ -644,11 +636,10 @@ std::int32_t IM_CALL im_get_device_appearance(const wchar_t* udid,
         return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
     *appearance = {};
     appearance->struct_size = sizeof(*appearance);
-    const auto identity = normalized_wired_device_identity(udid);
-    if (identity.empty()) return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
-    std::scoped_lock lock(device_metadata_mutex);
-    const auto found = device_appearance_cache.find(identity);
-    if (found != device_appearance_cache.end()) *appearance = found->second;
+    if (normalized_wired_device_identity(udid).empty())
+        return static_cast<std::int32_t>(iPhoneMirror::Result::InvalidArgument);
+    *appearance = device_catalog.appearance_for_udid(udid);
+    appearance->struct_size = sizeof(*appearance);
     return static_cast<std::int32_t>(iPhoneMirror::Result::Ok);
 }
 
@@ -683,25 +674,9 @@ std::int32_t IM_CALL im_refresh_devices_ex(iPhoneMirror::DeviceInfo* devices,
                 std::scoped_lock lock(state_mutex);
                 active_wired_identities = device_session_reservations.snapshot();
             }
-            device_refresh_snapshot = device_manager.refresh(refresh_metadata != 0,
-                active_wired_identities);
+            device_refresh_snapshot = device_catalog.refresh(
+                refresh_metadata != 0, active_wired_identities);
             device_refresh_snapshot_valid = true;
-            std::scoped_lock metadata_lock(device_metadata_mutex);
-            for (const auto& record : device_refresh_snapshot) {
-                const auto identity = normalized_wired_device_identity(
-                    record.udid.c_str());
-                if (!identity.empty() && !record.product_type.empty())
-                    product_type_cache.insert_or_assign(
-                        identity, record.product_type);
-                if (!identity.empty()) {
-                    iPhoneMirror::DeviceAppearanceInfo appearance{};
-                    appearance.struct_size = sizeof(appearance);
-                    copy_text(appearance.device_color, record.device_color);
-                    copy_text(appearance.enclosure_color, record.enclosure_color);
-                    copy_text(appearance.housing_color, record.housing_color);
-                    device_appearance_cache.insert_or_assign(identity, appearance);
-                }
-            }
         }
         const auto& records = device_refresh_snapshot;
         const auto required = static_cast<std::uint32_t>(records.size());
@@ -995,7 +970,7 @@ std::int32_t IM_CALL im_get_environment(iPhoneMirror::EnvironmentInfo* environme
         if (!initialized) return fail(iPhoneMirror::Result::NotInitialized, L"核心尚未初始化");
     }
     try {
-        const auto info = device_manager.environment();
+        const auto info = device_catalog.environment();
         environment->api_version = iPhoneMirror::ApiVersion;
         environment->apple_mobile_device_service_installed = info.service_installed;
         environment->apple_mobile_device_service_running = info.service_running;
