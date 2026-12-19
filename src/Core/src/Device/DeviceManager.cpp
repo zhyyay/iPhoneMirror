@@ -5,6 +5,7 @@
 #include "Device/LockdownDeviceMetadata.h"
 #include "Device/UsbEnvironmentProbe.h"
 #include "Device/DeviceMetadataCache.h"
+#include "Device/DeviceRecordAssembler.h"
 
 #include <Windows.h>
 
@@ -19,39 +20,6 @@ DeviceManager::~DeviceManager() = default;
 
 namespace {
 
-std::wstring widen(std::string_view utf8) {
-    if (utf8.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
-        static_cast<int>(utf8.size()), nullptr, 0);
-    if (size <= 0) return L"<invalid UTF-8>";
-    std::wstring result(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
-        static_cast<int>(utf8.size()), result.data(), size);
-    return result;
-}
-
-DeviceRecord make_presence_record(const MuxDeviceRecord& source) {
-    DeviceRecord record;
-    record.device_id = source.device.device_id;
-    record.mux_port = source.port;
-    record.usb_connected = true;
-    record.state = ConnectionState::Connected;
-    const auto udid = detail::canonical_device_udid(source.device.serial);
-    record.udid = widen(udid.empty() ? source.device.serial : udid);
-    record.connection_type = widen(source.device.connection_type.empty()
-        ? "USB" : source.device.connection_type);
-    record.name = L"iPhone";
-    record.status = L"USB connected";
-    return record;
-}
-
-void apply_cached_metadata(DeviceRecord& target, const DeviceRecord& cached) {
-    target.pair_record_present = cached.pair_record_present;
-    target.lockdown_accessible = cached.lockdown_accessible;
-    target.state = cached.state;
-    detail::preserve_cached_device_display_metadata(target, cached);
-    target.status = cached.status;
-}
 
 
 
@@ -101,7 +69,7 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
             WorkItem item{};
             item.serial = serial;
             item.source = &source;
-            item.record = make_presence_record(source);
+            item.record = DeviceRecordAssembler::make_presence_record(source);
             const auto cached = cached_records.find(serial);
             item.had_cache = cached != cached_records.end();
             auto identity = serial;
@@ -115,7 +83,7 @@ std::vector<DeviceRecord> DeviceManager::refresh(bool refresh_metadata,
                 item.had_cache ? &cached->second : nullptr, excluded);
             if (item.had_cache) item.cached_snapshot = cached->second;
             if (!item.metadata_needed && item.had_cache)
-                apply_cached_metadata(item.record, item.cached_snapshot);
+                DeviceRecordAssembler::apply_cached_metadata(item.record, item.cached_snapshot);
             work.push_back(std::move(item));
         }
     }

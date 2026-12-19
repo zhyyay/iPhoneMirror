@@ -28,6 +28,7 @@ set(IPHONEMIRROR_CORE_USB_SOURCES
     src/Device/LockdownDeviceMetadata.cpp
     src/Device/UsbEnvironmentProbe.cpp
     src/Device/DeviceMetadataCache.cpp
+    src/Device/DeviceRecordAssembler.cpp
     src/Device/DeviceManager.cpp
     src/Device/DeviceCatalog.cpp
     src/Capture/CaptureSession.cpp

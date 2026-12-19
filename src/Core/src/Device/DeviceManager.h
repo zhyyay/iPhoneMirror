@@ -2,11 +2,11 @@
 
 #include "iPhoneMirror/CoreApi.h"
 #include "Protocol/Plist.h"
-#include "Device/AppleUsbDiscovery.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace iPhoneMirror::device {
