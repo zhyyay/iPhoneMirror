@@ -9,6 +9,7 @@
 #include "Capture/WirelessReceiverHub.h"
 #include "Capture/WirelessReceiverManager.h"
 #include "Capture/MultiSessionContext.h"
+#include "Capture/MultiSessionRegistry.h"
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
@@ -55,11 +56,10 @@ float preview_corner_radius{0.1784F};
 float preview_corner_exponent{2.36F};
 
 
-std::unordered_map<iPhoneMirror::SessionHandle, std::shared_ptr<MultiSessionContext>> multi_sessions;
+iPhoneMirror::capture::MultiSessionRegistry multi_sessions;
 // Reserve before USB preflight and release after the capture object is
 // destroyed. This prevents concurrent starts and start/teardown overlap.
 std::unordered_set<std::string> wired_session_reservations;
-iPhoneMirror::SessionHandle next_session_handle{1};
 
 // Caller holds preview_window_mutex. A flip-model swap chain is exclusive to
 // its HWND across every capture mode, not merely within one session map.
@@ -74,8 +74,7 @@ void release_preview_window_owners(HWND window, const MultiSessionContext* keep 
             legacy = std::move(preview_renderer);
             preview_renderer_window = nullptr;
         }
-        contexts.reserve(multi_sessions.size());
-        for (const auto& [_, context] : multi_sessions) contexts.push_back(context);
+        contexts = multi_sessions.snapshot();
     }
 
     std::vector<std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer>> displaced;
@@ -569,9 +568,7 @@ void IM_CALL im_shutdown() {
                 renderer = std::move(preview_renderer);
                 preview_renderer_window = nullptr;
                 legacy_capture = std::move(capture_session);
-                for (auto& [_, session] : multi_sessions)
-                    sessions.push_back(std::move(session));
-                multi_sessions.clear();
+                sessions = multi_sessions.take_all();
                 auto receivers = wireless_receivers.take_all();
                 receiver = std::move(receivers.first);
                 media_receiver = std::move(receivers.second);
@@ -1503,8 +1500,8 @@ std::int32_t IM_CALL im_session_create(const wchar_t* udid,
             context->capture->stop();
             return fail(iPhoneMirror::Result::NotInitialized, L"Core closed while creating session");
         }
-        const auto id = next_session_handle++;
-        multi_sessions.emplace(id, std::move(context));
+        const auto id = multi_sessions.allocate_handle();
+        multi_sessions.insert(id, std::move(context));
         *handle = id;
         try {
             iPhoneMirror::logging::write(std::format(
@@ -1572,13 +1569,13 @@ std::int32_t IM_CALL im_wireless_session_create(const wchar_t* device_id,
             return fail(iPhoneMirror::Result::NotInitialized,
                 L"Core closed while creating wireless session");
         }
-        const auto id = next_session_handle++;
+        const auto id = multi_sessions.allocate_handle();
         const auto device_fingerprint =
             iPhoneMirror::logging::fingerprint(narrow(device_id));
         const auto log_message = std::format(
             "wireless_session create handle={} device_fp={}", id,
             device_fingerprint);
-        multi_sessions.emplace(id, std::move(context));
+        multi_sessions.insert(id, std::move(context));
         *handle = id;
         iPhoneMirror::logging::write(log_message);
         last_error.clear();
@@ -1591,8 +1588,7 @@ std::int32_t IM_CALL im_wireless_session_create(const wchar_t* device_id,
 
 static std::shared_ptr<MultiSessionContext> find_multi_session(iPhoneMirror::SessionHandle handle) {
     std::scoped_lock lock(state_mutex);
-    const auto found = multi_sessions.find(handle);
-    return found == multi_sessions.end() ? nullptr : found->second;
+    return multi_sessions.find(handle);
 }
 
 std::int32_t IM_CALL im_external_session_create(const wchar_t* device_id,
@@ -1618,8 +1614,8 @@ std::int32_t IM_CALL im_external_session_create(const wchar_t* device_id,
         context->capture = iPhoneMirror::capture::WirelessSessionFactory::create_external(
             device_id, context->preferences);
         std::scoped_lock lock(state_mutex);
-        const auto id = next_session_handle++;
-        multi_sessions.emplace(id, std::move(context));
+        const auto id = multi_sessions.allocate_handle();
+        multi_sessions.insert(id, std::move(context));
         *handle = id;
         last_error.clear();
         return 0;
@@ -1703,10 +1699,8 @@ void IM_CALL im_session_destroy(iPhoneMirror::SessionHandle handle) {
         std::scoped_lock owner_lock(preview_window_mutex);
         {
             std::scoped_lock lock(state_mutex);
-            const auto found = multi_sessions.find(handle);
-            if (found == multi_sessions.end()) return;
-            context = std::move(found->second);
-            multi_sessions.erase(found);
+            context = multi_sessions.remove(handle);
+            if (!context) return;
         }
         context->accepting_renderers.store(false, std::memory_order_release);
         std::unordered_map<HWND,
