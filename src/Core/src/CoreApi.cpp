@@ -8,6 +8,7 @@
 #include "Capture/WirelessSessionFactory.h"
 #include "Capture/WirelessReceiverHub.h"
 #include "Capture/WirelessReceiverManager.h"
+#include "Capture/MultiSessionContext.h"
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
@@ -53,18 +54,6 @@ iPhoneMirror::capture::CapturePreferences capture_preferences;
 float preview_corner_radius{0.1784F};
 float preview_corner_exponent{2.36F};
 
-struct MultiSessionContext {
-    mutable std::shared_mutex lifecycle_mutex;
-    std::mutex renderers_mutex;
-    std::shared_ptr<iPhoneMirror::capture::ICaptureSession> capture;
-    std::unordered_map<HWND, std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer>> renderers;
-    iPhoneMirror::capture::CapturePreferences preferences;
-    float corner_radius{0.1784F};
-    float corner_exponent{2.36F};
-    std::string wired_device_identity;
-    bool stopped{};
-    std::atomic_bool accepting_renderers{true};
-};
 
 std::unordered_map<iPhoneMirror::SessionHandle, std::shared_ptr<MultiSessionContext>> multi_sessions;
 // Reserve before USB preflight and release after the capture object is
