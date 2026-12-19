@@ -10,6 +10,7 @@
 #include "Capture/WirelessReceiverManager.h"
 #include "Capture/MultiSessionContext.h"
 #include "Capture/MultiSessionRegistry.h"
+#include "Capture/DeviceSessionReservations.h"
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
@@ -31,7 +32,6 @@
 #include <limits>
 #include <chrono>
 #include <unordered_map>
-#include <unordered_set>
 #include <Windows.h>
 
 namespace {
@@ -57,9 +57,8 @@ float preview_corner_exponent{2.36F};
 
 
 iPhoneMirror::capture::MultiSessionRegistry multi_sessions;
-// Reserve before USB preflight and release after the capture object is
-// destroyed. This prevents concurrent starts and start/teardown overlap.
-std::unordered_set<std::string> wired_session_reservations;
+// Shared device-identity reservations used by USB captures and external sessions.
+iPhoneMirror::capture::DeviceSessionReservations device_session_reservations;
 
 // Caller holds preview_window_mutex. A flip-model swap chain is exclusive to
 // its HWND across every capture mode, not merely within one session map.
@@ -604,10 +603,7 @@ void IM_CALL im_shutdown() {
         if (session_capture && !stopped) session_capture->stop();
         session_capture.reset();
     }
-    {
-        std::scoped_lock lock(state_mutex);
-        wired_session_reservations.clear();
-    }
+    device_session_reservations.clear();
     if (legacy_capture) legacy_capture->stop();
     if (receiver) receiver->stop();
     if (media_receiver) media_receiver->stop();
@@ -685,8 +681,7 @@ std::int32_t IM_CALL im_refresh_devices_ex(iPhoneMirror::DeviceInfo* devices,
             std::vector<std::string> active_wired_identities;
             {
                 std::scoped_lock lock(state_mutex);
-                active_wired_identities.assign(wired_session_reservations.begin(),
-                    wired_session_reservations.end());
+                active_wired_identities = device_session_reservations.snapshot();
             }
             device_refresh_snapshot = device_manager.refresh(refresh_metadata != 0,
                 active_wired_identities);
@@ -1483,7 +1478,7 @@ std::int32_t IM_CALL im_session_create(const wchar_t* udid,
         if (wired_device_identity.empty())
             return fail(iPhoneMirror::Result::InvalidArgument,
                 L"Device UDID could not be converted to UTF-8");
-        if (!wired_session_reservations.emplace(wired_device_identity).second)
+        if (!device_session_reservations.reserve(wired_device_identity))
             return fail(iPhoneMirror::Result::SessionAlreadyExists,
                 L"A wired capture session for this device already exists or is still stopping");
     }
@@ -1516,21 +1511,21 @@ std::int32_t IM_CALL im_session_create(const wchar_t* udid,
     } catch (const iPhoneMirror::capture::UsbConfigurationNotReadyError& error) {
         {
             std::scoped_lock lock(state_mutex);
-            wired_session_reservations.erase(wired_device_identity);
+            device_session_reservations.release(wired_device_identity);
         }
         return fail(iPhoneMirror::Result::UsbConfigurationNotReady,
             L"Could not create device session: " + widen(error.what()));
     } catch (const std::exception& error) {
         {
             std::scoped_lock lock(state_mutex);
-            wired_session_reservations.erase(wired_device_identity);
+            device_session_reservations.release(wired_device_identity);
         }
         return fail(iPhoneMirror::Result::TransportUnavailable,
             L"Could not create device session: " + widen(error.what()));
     } catch (...) {
         {
             std::scoped_lock lock(state_mutex);
-            wired_session_reservations.erase(wired_device_identity);
+            device_session_reservations.release(wired_device_identity);
         }
         return fail(iPhoneMirror::Result::InternalError,
             L"Could not create device session: unknown error");
@@ -1604,7 +1599,7 @@ std::int32_t IM_CALL im_external_session_create(const wchar_t* device_id,
     {
         std::scoped_lock lock(state_mutex);
         if (!initialized) return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        if (identity.empty() || !wired_session_reservations.emplace(identity).second)
+        if (identity.empty() || !device_session_reservations.reserve(identity))
             return fail(iPhoneMirror::Result::SessionAlreadyExists, L"Device capture already exists or is stopping");
     }
     try {
@@ -1621,7 +1616,7 @@ std::int32_t IM_CALL im_external_session_create(const wchar_t* device_id,
         return 0;
     } catch (const std::exception& error) {
         std::scoped_lock lock(state_mutex);
-        wired_session_reservations.erase(identity);
+        device_session_reservations.release(identity);
         return fail(iPhoneMirror::Result::InternalError, widen(error.what()));
     }
 }
@@ -1725,7 +1720,7 @@ void IM_CALL im_session_destroy(iPhoneMirror::SessionHandle handle) {
     capture.reset();
     if (!context->wired_device_identity.empty()) {
         std::scoped_lock lock(state_mutex);
-        wired_session_reservations.erase(context->wired_device_identity);
+        device_session_reservations.release(context->wired_device_identity);
     }
     iPhoneMirror::logging::write(std::format("multi_session destroy handle={}", handle));
 }
