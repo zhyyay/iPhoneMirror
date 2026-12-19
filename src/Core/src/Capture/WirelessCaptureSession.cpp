@@ -1,5 +1,4 @@
 #include "Capture/WirelessCaptureSession.h"
-#include "Capture/UsbOrientationMonitor.h"
 
 #include <stdexcept>
 
