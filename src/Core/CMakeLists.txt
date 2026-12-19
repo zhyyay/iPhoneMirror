@@ -206,6 +206,7 @@ if(IPHONEMIRROR_BUILD_TESTS)
         src/Device/AppleUsbDiscovery.cpp
         src/Device/UsbmuxDeviceDiscovery.cpp
         src/Device/WindowsAppleDeviceDiscovery.cpp
+        src/Device/LockdownDeviceMetadata.cpp
         src/Device/DeviceManager.cpp
         src/Capture/CaptureSession.cpp
         src/Capture/UsbOrientationMonitor.cpp
