@@ -6,6 +6,7 @@
 #include "Capture/UsbDisplaySize.h"
 #include "Capture/WirelessCaptureSession.h"
 #include "Capture/WirelessReceiverHub.h"
+#include "Capture/WirelessReceiverManager.h"
 #include "Logging.h"
 #include "Media/SdrBgraConverter.h"
 #include "Renderer/D3D11PreviewRenderer.h"
@@ -46,8 +47,7 @@ thread_local bool device_refresh_snapshot_valid{};
 std::unique_ptr<iPhoneMirror::capture::ICaptureSession> capture_session;
 std::unique_ptr<iPhoneMirror::renderer::D3D11PreviewRenderer> preview_renderer;
 HWND preview_renderer_window{};
-std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> wireless_receiver;
-std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> media_cast_receiver;
+iPhoneMirror::capture::WirelessReceiverManager wireless_receivers;
 iPhoneMirror::capture::CapturePreferences capture_preferences;
 float preview_corner_radius{0.1784F};
 float preview_corner_exponent{2.36F};
@@ -566,7 +566,7 @@ void IM_CALL im_shutdown() {
         {
             std::scoped_lock lock(state_mutex);
             had_core_state = initialized || preview_renderer || capture_session ||
-                !multi_sessions.empty() || wireless_receiver || media_cast_receiver;
+                !multi_sessions.empty() || wireless_receivers.has_receivers();
             if (!had_core_state) {
                 // A failed initialization can still have opened the best-effort
                 // logger. Always close it without creating a new shutdown entry.
@@ -582,8 +582,9 @@ void IM_CALL im_shutdown() {
                 for (auto& [_, session] : multi_sessions)
                     sessions.push_back(std::move(session));
                 multi_sessions.clear();
-                receiver = std::move(wireless_receiver);
-                media_receiver = std::move(media_cast_receiver);
+                auto receivers = wireless_receivers.take_all();
+                receiver = std::move(receivers.first);
+                media_receiver = std::move(receivers.second);
             }
         }
         // Keep HWND ownership serialized through destruction, but never join
@@ -780,9 +781,7 @@ std::int32_t IM_CALL im_wireless_receiver_start_with_port(const wchar_t* receive
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        if (!wireless_receiver)
-            wireless_receiver = std::make_shared<iPhoneMirror::capture::WirelessReceiverHub>();
-        receiver = wireless_receiver;
+        receiver = wireless_receivers.get_or_create_primary();
     }
     try {
         const auto matches = [width, height](std::uint32_t long_edge,
@@ -815,7 +814,7 @@ void IM_CALL im_wireless_receiver_stop() {
     std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
     {
         std::scoped_lock lock(state_mutex);
-        receiver = wireless_receiver;
+        receiver = wireless_receivers.primary();
     }
     if (receiver) receiver->stop();
 }
@@ -830,7 +829,7 @@ std::int32_t IM_CALL im_wireless_receiver_get_status(
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = wireless_receiver;
+        receiver = wireless_receivers.primary();
     }
     *running = receiver && receiver->running() ? 1 : 0;
     *ready = receiver && receiver->ready() ? 1 : 0;
@@ -847,7 +846,7 @@ std::int32_t IM_CALL im_refresh_wireless_devices(
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = wireless_receiver;
+        receiver = wireless_receivers.primary();
     }
     const auto records = receiver ? receiver->devices()
                                   : std::vector<iPhoneMirror::capture::WirelessDeviceSnapshot>{};
@@ -878,9 +877,7 @@ std::int32_t IM_CALL im_media_cast_receiver_start(const wchar_t* receiver_name,
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        if (!media_cast_receiver)
-            media_cast_receiver = std::make_shared<iPhoneMirror::capture::WirelessReceiverHub>();
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.get_or_create_media_cast();
     }
     try {
         receiver->start(receiver_name, host_path, 1920, 1080, 60, 5011, true);
@@ -896,7 +893,7 @@ void IM_CALL im_media_cast_receiver_stop() {
     std::shared_ptr<iPhoneMirror::capture::WirelessReceiverHub> receiver;
     {
         std::scoped_lock lock(state_mutex);
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.media_cast();
     }
     if (receiver) receiver->stop();
 }
@@ -911,7 +908,7 @@ std::int32_t IM_CALL im_media_cast_receiver_get_status(
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.media_cast();
     }
     *running = receiver && receiver->running() ? 1 : 0;
     // 2 means AirPlay is ready but DLNA is recovering independently.
@@ -928,7 +925,7 @@ std::int32_t IM_CALL im_media_cast_get_request(iPhoneMirror::MediaCastRequest* r
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.media_cast();
     }
     const auto command = receiver ? receiver->take_media_command()
                                    : iPhoneMirror::capture::MediaCastCommand{};
@@ -972,7 +969,7 @@ std::int32_t IM_CALL im_media_cast_set_playback_state_ex(std::uint64_t command_i
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.media_cast();
     }
     if (!receiver || !receiver->update_media_playback(command_id, duration, position, rate,
             static_cast<iPhoneMirror::wireless::MediaPlaybackState>(state)))
@@ -992,7 +989,7 @@ std::int32_t IM_CALL im_media_cast_request_stop() {
         std::scoped_lock lock(state_mutex);
         if (!initialized)
             return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = media_cast_receiver;
+        receiver = wireless_receivers.media_cast();
     }
     if (!receiver || !receiver->request_media_stop())
         return fail(iPhoneMirror::Result::TransportUnavailable,
@@ -1569,7 +1566,7 @@ std::int32_t IM_CALL im_wireless_session_create(const wchar_t* device_id,
     {
         std::scoped_lock lock(state_mutex);
         if (!initialized) return fail(iPhoneMirror::Result::NotInitialized, L"Core is not initialized");
-        receiver = wireless_receiver;
+        receiver = wireless_receivers.primary();
     }
     if (!receiver || !receiver->running())
         return fail(iPhoneMirror::Result::TransportUnavailable,

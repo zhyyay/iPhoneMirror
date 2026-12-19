@@ -30,6 +30,7 @@ set(IPHONEMIRROR_CORE_USB_SOURCES
 
 set(IPHONEMIRROR_CORE_WIRELESS_SOURCES
     src/Capture/WirelessReceiverHub.cpp
+    src/Capture/WirelessReceiverManager.cpp
     src/Capture/WirelessCaptureSession.cpp
 )
 
