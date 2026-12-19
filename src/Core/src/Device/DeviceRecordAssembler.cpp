@@ -1,4 +1,6 @@
 #include "Device/DeviceRecordAssembler.h"
+#include "Device/DeviceIdentity.h"
+
 
 #include <Windows.h>
 
@@ -25,7 +27,7 @@ DeviceRecord DeviceRecordAssembler::make_presence_record(const MuxDeviceRecord& 
     record.mux_port = source.port;
     record.usb_connected = true;
     record.state = ConnectionState::Connected;
-    const auto udid = detail::canonical_device_udid(source.device.serial);
+    const auto udid = DeviceIdentity::canonical_udid(source.device.serial);
     record.udid = widen(udid.empty() ? source.device.serial : udid);
     record.connection_type = widen(source.device.connection_type.empty()
         ? "USB" : source.device.connection_type);

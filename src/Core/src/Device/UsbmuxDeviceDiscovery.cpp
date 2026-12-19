@@ -1,4 +1,6 @@
 #include "Device/UsbmuxDeviceDiscovery.h"
+#include "Device/DeviceIdentity.h"
+
 
 #include "Device/AppleUsbDiscovery.h"
 #include "Transport/Socket.h"
@@ -15,7 +17,7 @@ void list_devices_from_port(std::uint16_t port,
         if (!mux_device.connection_type.empty() &&
             _stricmp(mux_device.connection_type.c_str(), "USB") != 0)
             continue;
-        auto key = detail::canonical_device_udid(mux_device.serial);
+        auto key = DeviceIdentity::canonical_udid(mux_device.serial);
         devices.insert_or_assign(key.empty() ? mux_device.serial : key,
             MuxDeviceRecord{port, mux_device});
     }

@@ -1,4 +1,6 @@
 #include "Device/WindowsAppleDeviceDiscovery.h"
+#include "Device/DeviceIdentity.h"
+
 
 #include <Windows.h>
 
@@ -24,7 +26,7 @@ void WindowsAppleDeviceDiscovery::append_devices(std::vector<DeviceRecord>& reco
         std::string ascii;
         ascii.reserve(serial.size());
         for (const auto c : serial) ascii.push_back(static_cast<char>(c));
-        const auto key = detail::canonical_device_udid(ascii);
+        const auto key = DeviceIdentity::canonical_udid(ascii);
         if (key.empty()) continue;
         const auto udid = widen_ascii(key);
         if (std::any_of(records.begin(), records.end(), [&](const auto& present) {
